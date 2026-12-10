@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import 'auth_page.dart';
 import 'shell.dart';
+import 'personal_page.dart';
+import '../theme.dart';
 
 class WorkspacesPage extends StatefulWidget {
   const WorkspacesPage({super.key});
@@ -27,6 +29,36 @@ class _WorkspacesPageState extends State<WorkspacesPage> {
     Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const Shell()), (_) => false);
   }
+
+  Future<void> _openPersonal() async {
+    await Api.setPersonal(true);
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const PersonalPage()), (_) => false);
+  }
+
+  Widget _personalCard() => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+        child: GestureDetector(
+          onTap: _openPersonal,
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: C.lilac, borderRadius: BorderRadius.circular(24)),
+            child: const Row(children: [
+              Icon(Icons.person_outline, color: C.dark),
+              SizedBox(width: 12),
+              Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Personal space',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: C.dark)),
+                Text('Your private ideas, tasks and map pins',
+                    style: TextStyle(fontSize: 12, color: C.dark)),
+              ])),
+              Icon(Icons.chevron_right, color: C.dark),
+            ]),
+          ),
+        ),
+      );
 
   Future<void> _logout() async {
     await Api.signOut();
@@ -58,15 +90,18 @@ class _WorkspacesPageState extends State<WorkspacesPage> {
           }
           final teams = items(s.data);
           if (teams.isEmpty) {
-            return const Center(
-                child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text(
-                        'You are not in any workspace yet. Ask your team owner to invite you, then reopen the app.',
-                        textAlign: TextAlign.center)));
+            return ListView(children: [
+              _personalCard(),
+              const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text(
+                      'You are not in any workspace yet. Ask your team owner to invite you, then reopen the app.',
+                      textAlign: TextAlign.center)),
+            ]);
           }
           return ListView(
             children: [
+              _personalCard(),
               for (final t in teams)
                 ListTile(
                   leading: const CircleAvatar(child: Icon(Icons.groups)),

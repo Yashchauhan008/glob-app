@@ -17,6 +17,8 @@ class Api {
   static SharedPreferences? _p;
   static String? token;
   static String? teamId;
+  /// True while the person is in their own personal space (reopen the app there).
+  static bool personal = false;
   static Map<String, dynamic>? user;
 
   /// Called when the server says the session is no longer valid.
@@ -26,6 +28,7 @@ class Api {
     _p = await SharedPreferences.getInstance();
     token = _p!.getString('token');
     teamId = _p!.getString('team');
+    personal = _p!.getBool('personal') ?? false;
     final u = _p!.getString('user');
     if (u != null) {
       try {
@@ -62,7 +65,22 @@ class Api {
     return Map<String, dynamic>.from(data as Map);
   }
 
+  static Future<void> setPersonal(bool on) async {
+    personal = on;
+    if (on) {
+      teamId = null;
+      await _p!.remove('team');
+      await _p!.setBool('personal', true);
+    } else {
+      await _p!.remove('personal');
+    }
+  }
+
   static Future<void> setTeam(String? id) async {
+    if (id != null && personal) {
+      personal = false;
+      await _p!.remove('personal');
+    }
     teamId = id;
     if (id == null) {
       await _p!.remove('team');
@@ -74,9 +92,11 @@ class Api {
   static Future<void> signOut() async {
     token = null;
     teamId = null;
+    personal = false;
     user = null;
     await _p!.remove('token');
     await _p!.remove('team');
+    await _p!.remove('personal');
     await _p!.remove('user');
   }
 

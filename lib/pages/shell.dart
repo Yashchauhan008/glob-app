@@ -11,6 +11,7 @@ import '../widget_sync.dart';
 import '../theme.dart';
 import 'auth_page.dart';
 import 'workspaces_page.dart';
+import 'personal_page.dart';
 import 'common.dart';
 import 'home_tab.dart';
 import 'ideas_tab.dart';
@@ -257,6 +258,10 @@ class _ShellState extends State<Shell> {
       chat.disconnect();
       await Api.setTeam(null);
       nav.pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const WorkspacesPage()), (_) => false);
+    } else if (v == 'personal') {
+      chat.disconnect();
+      await Api.setPersonal(true);
+      nav.pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const PersonalPage()), (_) => false);
     } else {
       await Push.unregister();
       await WidgetSync.clear();
@@ -281,6 +286,7 @@ class _ShellState extends State<Shell> {
           onSelected: _menu,
           offset: const Offset(0, 56),
           itemBuilder: (_) => const [
+            PopupMenuItem(value: 'personal', child: Text('Personal space')),
             PopupMenuItem(value: 'switch', child: Text('Switch workspace')),
             PopupMenuItem(value: 'out', child: Text('Sign out')),
           ],

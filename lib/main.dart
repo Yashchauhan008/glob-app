@@ -10,6 +10,7 @@ import 'theme.dart';
 import 'pages/auth_page.dart';
 import 'pages/workspaces_page.dart';
 import 'pages/shell.dart';
+import 'pages/personal_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -40,6 +41,8 @@ class GlobApp extends StatelessWidget {
     Widget home;
     if (Api.token == null) {
       home = const AuthPage();
+    } else if (Api.personal && Api.teamId == null) {
+      home = const PersonalPage();
     } else if (Api.teamId == null) {
       home = const WorkspacesPage();
     } else {
