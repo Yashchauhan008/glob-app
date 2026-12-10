@@ -3,7 +3,9 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../api.dart';
 import 'common.dart';
+import 'place_map.dart';
 
+/// The workspace map: places the team has pinned, and where the CRM leads are.
 class MapTab extends StatefulWidget {
   const MapTab({super.key});
   @override
@@ -12,24 +14,50 @@ class MapTab extends StatefulWidget {
 
 class _MapTabState extends State<MapTab> {
   bool _crm = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.all(8),
+        child: SegmentedButton<bool>(
+          segments: const [
+            ButtonSegment(value: false, label: Text('Places')),
+            ButtonSegment(value: true, label: Text('CRM leads')),
+          ],
+          selected: {_crm},
+          onSelectionChanged: (s) => setState(() => _crm = s.first),
+        ),
+      ),
+      Expanded(child: _crm ? const _LeadsMap() : const PlacesMap(base: '/pins')),
+    ]);
+  }
+}
+
+class _LeadsMap extends StatefulWidget {
+  const _LeadsMap();
+  @override
+  State<_LeadsMap> createState() => _LeadsMapState();
+}
+
+class _LeadsMapState extends State<_LeadsMap> {
   bool _loading = true;
   String _err = '';
+  MapKind _kind = MapKind.street;
   List<Map<String, dynamic>> _data = [];
 
   @override
   void initState() {
     super.initState();
+    MapPrefs.load().then((k) {
+      if (mounted) setState(() => _kind = k);
+    });
     _load();
   }
 
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _err = '';
-    });
     try {
-      final r = await Api.get(_crm ? '/leads' : '/pins');
-      _data = items(r).where((e) => e['latitude'] != null && e['longitude'] != null).toList();
+      _data = items(await Api.get('/leads')).where((e) => e['latitude'] != null && e['longitude'] != null).toList();
     } catch (e) {
       _err = '$e';
     }
@@ -42,24 +70,6 @@ class _MapTabState extends State<MapTab> {
     return (la == null || lo == null) ? null : LatLng(la, lo);
   }
 
-  Future<void> _addPin(LatLng p) async {
-    if (_crm) return;
-    final r = await askFields(context, 'Pin this place', ['Title', 'Note']);
-    if (r == null || r['Title']!.isEmpty) return;
-    try {
-      await Api.post('/pins', {
-        'title': r['Title'],
-        'note': r['Note'] ?? '',
-        'address': '',
-        'latitude': p.latitude,
-        'longitude': p.longitude,
-      });
-      _load();
-    } catch (e) {
-      if (mounted) toast(context, '$e');
-    }
-  }
-
   void _show(Map<String, dynamic> e) {
     showModalBottomSheet(
       context: context,
@@ -67,24 +77,10 @@ class _MapTabState extends State<MapTab> {
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${e[_crm ? 'name' : 'title']}', style: Theme.of(c).textTheme.titleLarge),
+            Text('${e['name']}', style: Theme.of(c).textTheme.titleLarge),
             const SizedBox(height: 6),
-            Text(_crm ? '${e['company'] ?? ''} ${e['stage'] ?? ''}' : '${e['note'] ?? ''}'),
+            Text('${e['company'] ?? ''} ${e['stage'] ?? ''}'),
             if ('${e['address'] ?? ''}'.isNotEmpty) Text('${e['address']}'),
-            if (!_crm)
-              TextButton.icon(
-                  onPressed: () async {
-                    Navigator.pop(c);
-                    if (!mounted || !await confirmDelete(context, 'this pin')) return;
-                    try {
-                      await Api.del('/pins/${e['id']}');
-                    } catch (er) {
-                      if (mounted) toast(context, '$er');
-                    }
-                    _load();
-                  },
-                  icon: const Icon(Icons.delete_outline),
-                  label: const Text('Delete pin')),
           ]),
         ),
       ),
@@ -99,55 +95,41 @@ class _MapTabState extends State<MapTab> {
       if (p == null) continue;
       markers.add(Marker(
         point: p,
-        width: 40,
-        height: 40,
-        child: GestureDetector(
-          onTap: () => _show(e),
-          child: Icon(Icons.location_on, size: 40, color: _crm ? Colors.orange : Colors.red),
-        ),
+        width: 44,
+        height: 44,
+        alignment: Alignment.topCenter,
+        child: GestureDetector(onTap: () => _show(e), child: const Icon(Icons.location_on, size: 44, color: Colors.orange)),
       ));
     }
     return Column(children: [
-      Padding(
-        padding: const EdgeInsets.all(8),
-        child: SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment(value: false, label: Text('Places')),
-            ButtonSegment(value: true, label: Text('CRM leads')),
-          ],
-          selected: {_crm},
-          onSelectionChanged: (s) {
-            _crm = s.first;
-            _load();
-          },
-        ),
-      ),
       if (_err.isNotEmpty) Padding(padding: const EdgeInsets.all(8), child: Text(_err)),
       Expanded(
-        child: Stack(children: [
-          FlutterMap(
-            options: MapOptions(
-              initialCenter: markers.isNotEmpty ? markers.first.point : const LatLng(23.0225, 72.5714),
-              initialZoom: 11,
-              onLongPress: (tp, p) => _addPin(p),
-            ),
-            children: [
-              TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                userAgentPackageName: 'pro.yashchauhan.glob_app',
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(28),
+            child: Stack(children: [
+              FlutterMap(
+                options: MapOptions(
+                  initialCenter: markers.isNotEmpty ? markers.first.point : const LatLng(23.0225, 72.5714),
+                  initialZoom: 11,
+                  maxZoom: 19,
+                ),
+                children: [...baseLayers(_kind), MarkerLayer(markers: markers)],
               ),
-              MarkerLayer(markers: markers),
-            ],
+              Positioned(
+                  left: 10,
+                  bottom: 10,
+                  child: MapKindSwitch(
+                      value: _kind,
+                      onChanged: (k) {
+                        setState(() => _kind = k);
+                        MapPrefs.save(k);
+                      })),
+              if (_loading) const Positioned(top: 8, right: 8, child: CircularProgressIndicator()),
+            ]),
           ),
-          if (_loading) const Positioned(top: 8, right: 8, child: CircularProgressIndicator()),
-          if (!_crm)
-            const Positioned(
-                bottom: 8,
-                left: 8,
-                child: Card(
-                    child: Padding(
-                        padding: EdgeInsets.all(8), child: Text('Long-press the map to pin a place')))),
-        ]),
+        ),
       ),
     ]);
   }

@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
 import '../api.dart';
 import '../theme.dart';
 import 'auth_page.dart';
 import 'common.dart';
+import 'place_map.dart';
 import 'shell.dart';
 import 'workspaces_page.dart';
 
@@ -96,7 +95,7 @@ class _PersonalPageState extends State<PersonalPage> {
       case 2:
         return _PersonalTasks(onChanged: _loadOverview);
       case 3:
-        return _PersonalMap(onChanged: _loadOverview);
+        return PlacesMap(base: '/personal/pins', onChanged: _loadOverview);
       default:
         return _Overview(
           account: _account,
@@ -592,173 +591,5 @@ class _PersonalTasksState extends State<_PersonalTasks> {
       ]),
       floatingActionButton: FloatingActionButton(heroTag: 'p-task', onPressed: _add, child: const Icon(Icons.add)),
     );
-  }
-}
-
-// ---------------------------------------------------------------- map
-
-class _PersonalMap extends StatefulWidget {
-  final VoidCallback onChanged;
-  const _PersonalMap({required this.onChanged});
-  @override
-  State<_PersonalMap> createState() => _PersonalMapState();
-}
-
-class _PersonalMapState extends State<_PersonalMap> {
-  bool _loading = true;
-  String _err = '';
-  List<Map<String, dynamic>> _pins = [];
-  List<String> _tags = ['visited', 'next meet point', 'good place'];
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _err = '';
-    });
-    try {
-      _pins = items(await Api.get('/personal/pins')).where((e) => e['latitude'] != null && e['longitude'] != null).toList();
-      final t = await Api.get('/personal/pins/tags');
-      if (t is Map && t['items'] is List) _tags = (t['items'] as List).map((e) => '$e').toList();
-    } catch (e) {
-      _err = '$e';
-    }
-    if (mounted) setState(() => _loading = false);
-  }
-
-  LatLng? _pt(Map<String, dynamic> e) {
-    final la = double.tryParse('${e['latitude']}');
-    final lo = double.tryParse('${e['longitude']}');
-    return (la == null || lo == null) ? null : LatLng(la, lo);
-  }
-
-  Future<void> _addPin(LatLng p) async {
-    final title = TextEditingController();
-    final note = TextEditingController();
-    final tag = TextEditingController(text: _tags.isNotEmpty ? _tags.first : 'saved');
-    final ok = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      builder: (c) => Padding(
-        padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.of(c).viewInsets.bottom),
-        child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Pin this place', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 10),
-            TextField(controller: title, autofocus: true, decoration: const InputDecoration(labelText: 'Title')),
-            const SizedBox(height: 8),
-            TextField(controller: note, decoration: const InputDecoration(labelText: 'Note')),
-            const SizedBox(height: 8),
-            TextField(controller: tag, decoration: const InputDecoration(labelText: 'Tag')),
-            const SizedBox(height: 8),
-            Wrap(spacing: 8, runSpacing: 4, children: [
-              for (final t in _tags) ActionChip(label: Text(t), onPressed: () => tag.text = t),
-            ]),
-            const SizedBox(height: 12),
-            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-              TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-              const SizedBox(width: 8),
-              FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Save')),
-            ]),
-          ]),
-        ),
-      ),
-    );
-    if (ok != true || title.text.trim().isEmpty) return;
-    try {
-      await Api.post('/personal/pins', {
-        'title': title.text.trim(),
-        'note': note.text.trim(),
-        'tag': tag.text.trim().isEmpty ? 'saved' : tag.text.trim(),
-        'address': '',
-        'latitude': p.latitude,
-        'longitude': p.longitude,
-      });
-      await _load();
-      widget.onChanged();
-    } catch (e) {
-      if (mounted) toast(context, '$e');
-    }
-  }
-
-  void _show(Map<String, dynamic> e) {
-    showModalBottomSheet(
-      context: context,
-      builder: (c) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${e['title']}', style: Theme.of(c).textTheme.titleLarge),
-            const SizedBox(height: 6),
-            Tag('${e['tag'] ?? 'saved'}', color: C.green),
-            if ('${e['note'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('${e['note']}')),
-            if ('${e['address'] ?? ''}'.isNotEmpty) Text('${e['address']}'),
-            TextButton.icon(
-                onPressed: () async {
-                  Navigator.pop(c);
-                  if (!mounted || !await confirmDelete(context, 'this pin')) return;
-                  try {
-                    await Api.del('/personal/pins/${e['id']}');
-                  } catch (er) {
-                    if (mounted) toast(context, '$er');
-                  }
-                  await _load();
-                  widget.onChanged();
-                },
-                icon: const Icon(Icons.delete_outline),
-                label: const Text('Delete pin')),
-          ]),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final markers = <Marker>[];
-    for (final e in _pins) {
-      final p = _pt(e);
-      if (p == null) continue;
-      markers.add(Marker(
-        point: p,
-        width: 40,
-        height: 40,
-        child: GestureDetector(onTap: () => _show(e), child: const Icon(Icons.location_on, size: 40, color: Colors.red)),
-      ));
-    }
-    return Column(children: [
-      if (_err.isNotEmpty) Padding(padding: const EdgeInsets.all(8), child: Text(_err)),
-      Expanded(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(28),
-            child: Stack(children: [
-              FlutterMap(
-                options: MapOptions(
-                  initialCenter: markers.isNotEmpty ? markers.first.point : const LatLng(23.0225, 72.5714),
-                  initialZoom: 11,
-                  onLongPress: (tp, p) => _addPin(p),
-                ),
-                children: [
-                  TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'pro.yashchauhan.glob_app'),
-                  MarkerLayer(markers: markers),
-                ],
-              ),
-              if (_loading) const Positioned(top: 8, right: 8, child: CircularProgressIndicator()),
-              const Positioned(
-                  bottom: 8,
-                  left: 8,
-                  child: Card(child: Padding(padding: EdgeInsets.all(8), child: Text('Long-press the map to pin a place. Only you see these.')))),
-            ]),
-          ),
-        ),
-      ),
-    ]);
   }
 }
